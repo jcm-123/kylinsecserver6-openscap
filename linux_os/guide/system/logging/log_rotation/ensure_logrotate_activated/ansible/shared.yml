@@ -1,0 +1,51 @@
+# platform = multi_platform_all
+# reboot = false
+# strategy = configure
+# complexity = low
+# disruption = low
+
+{{% if product == 'sle16' %}}
+{{% set LOGROTATE_CONF_FILE="/usr/etc/logrotate.conf" %}}
+{{% else %}}
+{{% set LOGROTATE_CONF_FILE="/etc/logrotate.conf" %}}
+{{% endif %}}
+
+- name: "Configure daily log rotation in {{{ LOGROTATE_CONF_FILE }}}"
+  ansible.builtin.lineinfile:
+    create: yes
+    dest: {{{ LOGROTATE_CONF_FILE }}}
+    regexp: '^\s*(weekly|monthly|yearly)$'
+    line: "daily"
+    state: present
+    insertbefore: BOF
+
+- name: "Make sure daily log rotation setting is not overridden in {{{ LOGROTATE_CONF_FILE }}}"
+  ansible.builtin.lineinfile:
+    create: no
+    dest: {{{ LOGROTATE_CONF_FILE }}}
+    regexp: '^[\s]*(weekly|monthly|yearly)$'
+    state: absent
+
+{{% if 'sle' in product or product == 'slmicro5' %}}
+- name: Enable timer logrotate
+  ansible.builtin.systemd:
+    name: "logrotate.timer"
+    enabled: "yes"
+    state: "started"
+    masked: "no"
+{{% else %}}
+- name: Configure cron.daily if not already
+  block:
+    - name: Add shebang
+      ansible.builtin.lineinfile:
+        path: "/etc/cron.daily/logrotate"
+        line: "#!/bin/sh"
+        insertbefore: BOF
+        create: yes
+    - name: Add logrotate call
+      ansible.builtin.lineinfile:
+        path: "/etc/cron.daily/logrotate"
+        line: '/usr/sbin/logrotate {{{ LOGROTATE_CONF_FILE }}}'
+        regexp: '^[\s]*/usr/sbin/logrotate[\s\S]*{{{ LOGROTATE_CONF_FILE }}}$'
+        create: yes
+{{% endif %}}
